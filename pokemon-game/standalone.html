@@ -1023,7 +1023,12 @@
                 });
 
                 const { width } = this.scale;
-                const options = ['战斗', '道具', '宝可梦', '逃跑'];
+                const options = [
+                    { text: '战斗', action: 'fight' },
+                    { text: '道具', action: 'item' },
+                    { text: '宝可梦', action: 'pokemon' },
+                    { text: '逃跑', action: 'run' }
+                ];
 
                 const startX = -(width - 80) / 2 + 100;
                 const spacing = 250;
@@ -1031,27 +1036,58 @@
                 this.menuButtons = [];
 
                 for (let i = 0; i < options.length; i++) {
+                    const option = options[i];
                     const x = startX + (i % 2) * spacing;
                     const y = Math.floor(i / 2) * 50 - 20;
 
                     const btnBg = this.add.rectangle(x, y, 200, 40, 0xDDDDDD, 1)
                         .setStrokeStyle(2, 0x888888)
-                        .setOrigin(0.5);
+                        .setOrigin(0.5)
+                        .setInteractive({ useHandCursor: true });
                     this.menuContainer.add(btnBg);
 
-                    const btnText = this.add.text(x, y, options[i], {
+                    const btnText = this.add.text(x, y, option.text, {
                         fontSize: '24px',
                         color: '#000000',
                         fontStyle: 'bold'
                     }).setOrigin(0.5);
                     this.menuContainer.add(btnText);
 
-                    this.menuButtons.push({ bg: btnBg, text: btnText });
+                    const scene = this;
+                    btnBg.on('pointerdown', function() {
+                        if (!scene.isAnimating) {
+                            scene.selectedMoveIndex = i;
+                            scene.updateMenuSelection();
+                            scene.handleMenuAction(option.action);
+                        }
+                    });
+
+                    btnBg.on('pointerover', function() {
+                        scene.selectedMoveIndex = i;
+                        scene.updateMenuSelection();
+                    });
+
+                    this.menuButtons.push({ bg: btnBg, text: btnText, action: option.action });
                 }
 
                 this.uiState = 'menu';
                 this.selectedMoveIndex = 0;
                 this.updateMenuSelection();
+            }
+
+            handleMenuAction(action) {
+                switch (action) {
+                    case 'fight':
+                        this.renderMovesMenu();
+                        break;
+                    case 'run':
+                        this.attemptRun();
+                        break;
+                    case 'item':
+                    case 'pokemon':
+                        this.showMessage('此功能暂未实现');
+                        break;
+                }
             }
 
             renderMovesMenu() {
@@ -1089,8 +1125,24 @@
 
                     const btnBg = this.add.rectangle(x, y, 200, 50, typeColor, 0.8)
                         .setStrokeStyle(2, 0x333333)
-                        .setOrigin(0.5);
+                        .setOrigin(0.5)
+                        .setInteractive({ useHandCursor: true });
                     this.menuContainer.add(btnBg);
+                    
+                    const scene = this;
+                    const moveIndex = i;
+                    btnBg.on('pointerdown', function() {
+                        if (!scene.isAnimating) {
+                            scene.selectedMoveIndex = moveIndex;
+                            scene.updateMenuSelection();
+                            scene.executeMove();
+                        }
+                    });
+                    
+                    btnBg.on('pointerover', function() {
+                        scene.selectedMoveIndex = moveIndex;
+                        scene.updateMenuSelection();
+                    });
 
                     this.add.text(x - 90, y - 15, move.name, {
                         fontSize: '18px',
@@ -1159,7 +1211,9 @@
             }
 
             handleConfirm() {
-                if (this.uiState === 'menu') {
+                if (this.uiState === 'message') {
+                    this.renderMainMenu();
+                } else if (this.uiState === 'menu') {
                     const options = ['fight', 'item', 'pokemon', 'run'];
                     const selected = options[this.selectedMoveIndex];
 
@@ -1432,13 +1486,14 @@
 
                 const { width } = this.scale;
 
-                this.add.text(0, 0, message, {
+                const msgText = this.add.text(0, 0, message, {
                     fontSize: '22px',
                     color: '#000000',
                     align: 'center',
                     wordWrap: { width: width - 80 },
                     lineSpacing: 8
                 }).setOrigin(0.5);
+                this.menuContainer.add(msgText);
 
                 this.uiState = 'message';
             }
