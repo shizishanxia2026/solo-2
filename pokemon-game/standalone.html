@@ -1,0 +1,1756 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>神兽精灵 - Pokemon-style Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #1a1a2e, #16213e);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+        canvas {
+            display: block;
+            border: 4px solid #333;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #FFD700;
+            font-size: 24px;
+            font-weight: bold;
+        }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+</head>
+<body>
+    <div id="game-container">
+        <div class="loading" id="loading-text">加载中...</div>
+    </div>
+
+    <script>
+        const TYPE_CHART = {
+            normal: { normal: 1, fire: 1, water: 1, grass: 1, electric: 1, psychic: 1, ice: 1, dragon: 1, dark: 1, fairy: 1, fighting: 1, flying: 1, poison: 1, ground: 1, rock: 0.5, bug: 1, ghost: 0, steel: 0.5 },
+            fire: { normal: 1, fire: 0.5, water: 0.5, grass: 2, electric: 1, psychic: 1, ice: 2, dragon: 0.5, dark: 1, fairy: 1, fighting: 1, flying: 1, poison: 1, ground: 1, rock: 0.5, bug: 2, ghost: 1, steel: 2 },
+            water: { normal: 1, fire: 2, water: 0.5, grass: 0.5, electric: 1, psychic: 1, ice: 1, dragon: 0.5, dark: 1, fairy: 1, fighting: 1, flying: 1, poison: 1, ground: 2, rock: 2, bug: 1, ghost: 1, steel: 1 },
+            grass: { normal: 1, fire: 0.5, water: 2, grass: 0.5, electric: 1, psychic: 1, ice: 1, dragon: 0.5, dark: 1, fairy: 1, fighting: 1, flying: 0.5, poison: 0.5, ground: 2, rock: 2, bug: 0.5, ghost: 1, steel: 0.5 },
+            electric: { normal: 1, fire: 1, water: 2, grass: 0.5, electric: 0.5, psychic: 1, ice: 1, dragon: 0.5, dark: 1, fairy: 1, fighting: 1, flying: 2, poison: 1, ground: 0, rock: 1, bug: 1, ghost: 1, steel: 1 }
+        };
+
+        const TYPE_NAMES = {
+            normal: '一般', fire: '火', water: '水', grass: '草', electric: '电',
+            psychic: '超能力', ice: '冰', dragon: '龙', dark: '恶', fairy: '妖精',
+            fighting: '格斗', flying: '飞行', poison: '毒', ground: '地面',
+            rock: '岩石', bug: '虫', ghost: '幽灵', steel: '钢'
+        };
+
+        const POKEMON_DATA = {
+            1: { id: 1, name: '妙蛙种子', types: ['grass', 'poison'], baseStats: { hp: 45, attack: 49, defense: 49, specialAttack: 65, specialDefense: 65, speed: 45 }, moves: ['tackle', 'vine_whip', 'razor_leaf'], evolutions: [{ toPokemonId: 2, method: 'level', level: 16 }], description: '当它背上的种子长大时，会开出美丽的花朵。' },
+            2: { id: 2, name: '妙蛙草', types: ['grass', 'poison'], baseStats: { hp: 60, attack: 62, defense: 63, specialAttack: 80, specialDefense: 80, speed: 60 }, moves: ['tackle', 'vine_whip', 'razor_leaf', 'sludge_bomb'], evolutions: [{ toPokemonId: 3, method: 'level', level: 32 }], description: '它背上的花蕾开始绽放。' },
+            3: { id: 3, name: '妙蛙花', types: ['grass', 'poison'], baseStats: { hp: 80, attack: 82, defense: 83, specialAttack: 100, specialDefense: 100, speed: 80 }, moves: ['tackle', 'vine_whip', 'razor_leaf', 'sludge_bomb'], description: '它背上的巨大花朵盛开着。' },
+            4: { id: 4, name: '小火龙', types: ['fire'], baseStats: { hp: 39, attack: 52, defense: 43, specialAttack: 60, specialDefense: 50, speed: 65 }, moves: ['scratch', 'ember', 'flamethrower'], evolutions: [{ toPokemonId: 5, method: 'level', level: 16 }], description: '它尾巴上的火焰是它生命力的象征。' },
+            5: { id: 5, name: '火恐龙', types: ['fire'], baseStats: { hp: 58, attack: 64, defense: 58, specialAttack: 80, specialDefense: 65, speed: 80 }, moves: ['scratch', 'ember', 'flamethrower', 'fire_blast'], evolutions: [{ toPokemonId: 6, method: 'level', level: 36 }], description: '它变得更加凶猛。' },
+            6: { id: 6, name: '喷火龙', types: ['fire', 'flying'], baseStats: { hp: 78, attack: 84, defense: 78, specialAttack: 109, specialDefense: 85, speed: 100 }, moves: ['scratch', 'ember', 'flamethrower', 'fire_blast'], description: '传说中的强大龙类宝可梦。' },
+            7: { id: 7, name: '杰尼龟', types: ['water'], baseStats: { hp: 44, attack: 48, defense: 65, specialAttack: 50, specialDefense: 64, speed: 43 }, moves: ['tackle', 'water_gun', 'bubble'], evolutions: [{ toPokemonId: 8, method: 'level', level: 16 }], description: '它的背壳不仅用于保护。' },
+            8: { id: 8, name: '卡咪龟', types: ['water'], baseStats: { hp: 59, attack: 63, defense: 80, specialAttack: 65, specialDefense: 80, speed: 58 }, moves: ['tackle', 'water_gun', 'bubble', 'ice_beam'], evolutions: [{ toPokemonId: 9, method: 'level', level: 36 }], description: '它的尾巴像海浪一样飘动。' },
+            9: { id: 9, name: '水箭龟', types: ['water'], baseStats: { hp: 79, attack: 83, defense: 100, specialAttack: 85, specialDefense: 105, speed: 78 }, moves: ['tackle', 'water_gun', 'hydro_pump', 'ice_beam'], description: '它的背壳上有两门水炮。' },
+            10: { id: 10, name: '绿毛虫', types: ['bug'], baseStats: { hp: 45, attack: 30, defense: 35, specialAttack: 20, specialDefense: 20, speed: 45 }, moves: ['tackle', 'string_shot'], description: '它的身体柔软，容易被踩扁。' },
+            16: { id: 16, name: '波波', types: ['normal', 'flying'], baseStats: { hp: 40, attack: 45, defense: 40, specialAttack: 35, specialDefense: 35, speed: 56 }, moves: ['tackle', 'gust', 'wing_attack'], description: '它很胆小，容易受惊。' },
+            19: { id: 19, name: '小拉达', types: ['normal'], baseStats: { hp: 30, attack: 56, defense: 35, specialAttack: 25, specialDefense: 35, speed: 72 }, moves: ['tackle', 'quick_attack', 'bite'], description: '它的繁殖能力很强。' }
+        };
+
+        const MOVE_DATA = {
+            tackle: { id: 'tackle', name: '撞击', type: 'normal', category: 'physical', power: 40, accuracy: 100, pp: 35, priority: 0, description: '用身体撞击对手。' },
+            scratch: { id: 'scratch', name: '抓', type: 'normal', category: 'physical', power: 40, accuracy: 100, pp: 35, priority: 0, description: '用锋利的爪子抓挠对手。' },
+            quick_attack: { id: 'quick_attack', name: '电光一闪', type: 'normal', category: 'physical', power: 40, accuracy: 100, pp: 30, priority: 1, description: '以闪电般的速度攻击对手。' },
+            bite: { id: 'bite', name: '咬', type: 'normal', category: 'physical', power: 60, accuracy: 100, pp: 25, priority: 0, description: '用锋利的牙齿咬住对手。' },
+            ember: { id: 'ember', name: '火花', type: 'fire', category: 'special', power: 40, accuracy: 100, pp: 25, priority: 0, description: '喷出小火焰攻击对手。' },
+            flamethrower: { id: 'flamethrower', name: '喷射火焰', type: 'fire', category: 'special', power: 90, accuracy: 100, pp: 15, priority: 0, description: '喷出高温火焰攻击对手。' },
+            fire_blast: { id: 'fire_blast', name: '大字爆炎', type: 'fire', category: 'special', power: 110, accuracy: 85, pp: 5, priority: 0, description: '喷出大字形的火焰攻击对手。' },
+            vine_whip: { id: 'vine_whip', name: '藤鞭', type: 'grass', category: 'physical', power: 45, accuracy: 100, pp: 25, priority: 0, description: '用细长的藤蔓抽打对手。' },
+            razor_leaf: { id: 'razor_leaf', name: '飞叶快刀', type: 'grass', category: 'physical', power: 55, accuracy: 95, pp: 25, priority: 0, description: '发射锋利的叶片攻击对手。' },
+            sludge_bomb: { id: 'sludge_bomb', name: '污泥炸弹', type: 'poison', category: 'special', power: 90, accuracy: 100, pp: 10, priority: 0, description: '投掷肮脏的污泥攻击对手。' },
+            water_gun: { id: 'water_gun', name: '水枪', type: 'water', category: 'special', power: 40, accuracy: 100, pp: 25, priority: 0, description: '喷出强力水流攻击对手。' },
+            bubble: { id: 'bubble', name: '泡泡', type: 'water', category: 'special', power: 40, accuracy: 100, pp: 30, priority: 0, description: '喷出无数泡沫攻击对手。' },
+            hydro_pump: { id: 'hydro_pump', name: '水炮', type: 'water', category: 'special', power: 110, accuracy: 80, pp: 5, priority: 0, description: '喷出高压水柱攻击对手。' },
+            ice_beam: { id: 'ice_beam', name: '冰冻光线', type: 'ice', category: 'special', power: 90, accuracy: 100, pp: 10, priority: 0, description: '发射冰冻光线攻击对手。' },
+            string_shot: { id: 'string_shot', name: '吐丝', type: 'bug', category: 'status', power: 0, accuracy: 95, pp: 40, priority: 0, description: '吐出丝降低对手速度。' },
+            gust: { id: 'gust', name: '烈暴风', type: 'flying', category: 'special', power: 40, accuracy: 100, pp: 35, priority: 0, description: '掀起暴风攻击对手。' },
+            wing_attack: { id: 'wing_attack', name: '翅膀攻击', type: 'flying', category: 'physical', power: 60, accuracy: 100, pp: 35, priority: 0, description: '用坚硬的翅膀拍打对手。' }
+        };
+
+        const SAVE_KEY = 'pokemon_game_save_standalone';
+
+        function calculateStats(baseStats, level, ivs, evs) {
+            const stats = {
+                hp: Math.floor(((2 * baseStats.hp + ivs.hp + Math.floor(evs.hp / 4)) * level) / 100) + level + 10,
+                attack: Math.floor(((2 * baseStats.attack + ivs.attack + Math.floor(evs.attack / 4)) * level) / 100 + 5),
+                defense: Math.floor(((2 * baseStats.defense + ivs.defense + Math.floor(evs.defense / 4)) * level) / 100 + 5),
+                specialAttack: Math.floor(((2 * baseStats.specialAttack + ivs.specialAttack + Math.floor(evs.specialAttack / 4)) * level) / 100 + 5),
+                specialDefense: Math.floor(((2 * baseStats.specialDefense + ivs.specialDefense + Math.floor(evs.specialDefense / 4)) * level) / 100 + 5),
+                speed: Math.floor(((2 * baseStats.speed + ivs.speed + Math.floor(evs.speed / 4)) * level) / 100 + 5)
+            };
+            return stats;
+        }
+
+        function generateRandomIVs() {
+            return {
+                hp: Math.floor(Math.random() * 32),
+                attack: Math.floor(Math.random() * 32),
+                defense: Math.floor(Math.random() * 32),
+                specialAttack: Math.floor(Math.random() * 32),
+                specialDefense: Math.floor(Math.random() * 32),
+                speed: Math.floor(Math.random() * 32)
+            };
+        }
+
+        function createOwnedPokemon(pokemonId, level, options) {
+            const pokemon = POKEMON_DATA[pokemonId];
+            if (!pokemon) return null;
+
+            const ivs = options?.ivs || generateRandomIVs();
+            const evs = options?.evs || { hp: 0, attack: 0, defense: 0, specialAttack: 0, specialDefense: 0, speed: 0 };
+            const stats = calculateStats(pokemon.baseStats, level, ivs, evs);
+            const moves = [];
+            const moveIds = options?.moves || pokemon.moves.slice(0, 4);
+
+            for (const moveId of moveIds) {
+                const move = MOVE_DATA[moveId];
+                if (move) {
+                    moves.push({
+                        moveId,
+                        pp: move.pp,
+                        maxPp: move.pp
+                    });
+                }
+            }
+
+            return {
+                pokemonId,
+                nickname: options?.nickname,
+                level,
+                experience: Math.floor(level * level * level),
+                ivs,
+                evs,
+                currentHp: stats.hp,
+                moves,
+                heldItem: undefined,
+                statusCondition: undefined,
+                isShiny: options?.isShiny || false,
+                caughtTime: Date.now()
+            };
+        }
+
+        function saveGame(playerData) {
+            try {
+                localStorage.setItem(SAVE_KEY, JSON.stringify(playerData));
+                return true;
+            } catch (e) {
+                console.error('保存失败:', e);
+                return false;
+            }
+        }
+
+        function loadGame() {
+            try {
+                const data = localStorage.getItem(SAVE_KEY);
+                return data ? JSON.parse(data) : null;
+            } catch (e) {
+                console.error('加载失败:', e);
+                return null;
+            }
+        }
+
+        function hasSaveGame() {
+            return localStorage.getItem(SAVE_KEY) !== null;
+        }
+
+        let gameState = {
+            currentScene: 'menu',
+            playerData: null,
+            battleState: null,
+            selectedStarter: 0,
+            playerName: ''
+        };
+
+        class MainMenuScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'MainMenuScene' });
+            }
+
+            create() {
+                const { width, height } = this.scale;
+
+                this.add.rectangle(width / 2, height / 2, width, height, 0x1a1a2e);
+
+                this.add.text(width / 2, 100, '神兽精灵', {
+                    fontSize: '64px',
+                    color: '#FFD700',
+                    fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, 160, 'Pokemon-style Adventure', {
+                    fontSize: '24px',
+                    color: '#FFFFFF'
+                }).setOrigin(0.5);
+
+                const hasSave = hasSaveGame();
+                const yOffset = 300;
+                const spacing = 60;
+
+                this.menuItems = [];
+
+                if (hasSave) {
+                    this.createMenuItem(width / 2, yOffset, '继续游戏', () => this.continueGame());
+                    this.createMenuItem(width / 2, yOffset + spacing, '新游戏', () => this.startNewGame());
+                    this.createMenuItem(width / 2, yOffset + spacing * 2, '退出', () => this.quitGame());
+                } else {
+                    this.createMenuItem(width / 2, yOffset, '新游戏', () => this.startNewGame());
+                    this.createMenuItem(width / 2, yOffset + spacing, '退出', () => this.quitGame());
+                }
+
+                this.selectedIndex = 0;
+                this.updateSelection();
+
+                this.input.keyboard.on('keydown-UP', () => {
+                    this.selectedIndex = Math.max(0, this.selectedIndex - 1);
+                    this.updateSelection();
+                });
+
+                this.input.keyboard.on('keydown-DOWN', () => {
+                    this.selectedIndex = Math.min(this.menuItems.length - 1, this.selectedIndex + 1);
+                    this.updateSelection();
+                });
+
+                this.input.keyboard.on('keydown-ENTER', () => {
+                    this.selectCurrent();
+                });
+
+                this.input.keyboard.on('keydown-SPACE', () => {
+                    this.selectCurrent();
+                });
+            }
+
+            createMenuItem(x, y, text, callback) {
+                const item = this.add.text(x, y, text, {
+                    fontSize: '28px',
+                    color: '#AAAAAA',
+                    fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                item.setInteractive({ useHandCursor: true });
+                item.on('pointerdown', callback);
+                item.on('pointerover', () => {
+                    this.selectedIndex = this.menuItems.indexOf(item);
+                    this.updateSelection();
+                });
+
+                this.menuItems.push(item);
+            }
+
+            updateSelection() {
+                this.menuItems.forEach((item, index) => {
+                    if (index === this.selectedIndex) {
+                        item.setColor('#FFD700');
+                        item.setFontStyle('bold italic');
+                    } else {
+                        item.setColor('#AAAAAA');
+                        item.setFontStyle('bold');
+                    }
+                });
+            }
+
+            selectCurrent() {
+                const item = this.menuItems[this.selectedIndex];
+                if (item && item.listenerCount('pointerdown') > 0) {
+                    item.emit('pointerdown');
+                }
+            }
+
+            continueGame() {
+                const playerData = loadGame();
+                if (playerData) {
+                    gameState.playerData = playerData;
+                    this.scene.start('WorldScene');
+                } else {
+                    this.showMessage('无法加载存档！');
+                }
+            }
+
+            startNewGame() {
+                this.scene.start('CharacterCreationScene');
+            }
+
+            quitGame() {
+                this.showMessage('感谢游玩！再见！');
+                this.time.delayedCall(1500, () => {
+                    this.game.destroy(true);
+                });
+            }
+
+            showMessage(message) {
+                const { width, height } = this.scale;
+                this.add.rectangle(width / 2, height / 2, width * 0.8, 100, 0x000000, 0.9).setOrigin(0.5);
+                this.add.text(width / 2, height / 2, message, {
+                    fontSize: '24px',
+                    color: '#FFFFFF'
+                }).setOrigin(0.5);
+            }
+        }
+
+        class CharacterCreationScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'CharacterCreationScene' });
+            }
+
+            create() {
+                const { width, height } = this.scale;
+                this.add.rectangle(width / 2, height / 2, width, height, 0x1a1a2e);
+
+                this.state = 'name';
+                this.playerName = '';
+                this.selectedStarter = 0;
+
+                this.showNameInput();
+
+                this.input.keyboard.on('keydown', (event) => {
+                    if (this.state === 'name') {
+                        this.handleNameInput(event);
+                    }
+                });
+
+                this.input.keyboard.on('keydown-LEFT', () => {
+                    if (this.state === 'starter') {
+                        this.selectedStarter = Math.max(0, this.selectedStarter - 1);
+                        this.updateStarterSelection();
+                    }
+                });
+
+                this.input.keyboard.on('keydown-RIGHT', () => {
+                    if (this.state === 'starter') {
+                        this.selectedStarter = Math.min(2, this.selectedStarter + 1);
+                        this.updateStarterSelection();
+                    }
+                });
+
+                this.input.keyboard.on('keydown-ENTER', () => {
+                    this.confirmSelection();
+                });
+
+                this.input.keyboard.on('keydown-SPACE', () => {
+                    this.confirmSelection();
+                });
+            }
+
+            showNameInput() {
+                const { width, height } = this.scale;
+
+                this.add.text(width / 2, 100, '创建你的角色', {
+                    fontSize: '48px',
+                    color: '#FFD700',
+                    fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, 200, '请输入你的名字：', {
+                    fontSize: '28px',
+                    color: '#FFFFFF'
+                }).setOrigin(0.5);
+
+                this.add.rectangle(width / 2, 280, 300, 60, 0x333333).setStrokeStyle(2, 0xFFD700);
+
+                this.nameText = this.add.text(width / 2, 280, '', {
+                    fontSize: '32px',
+                    color: '#FFFFFF'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, 350, '（最多10个字符，按回车确认）', {
+                    fontSize: '18px',
+                    color: '#AAAAAA'
+                }).setOrigin(0.5);
+            }
+
+            handleNameInput(event) {
+                if (event.key === 'Backspace') {
+                    this.playerName = this.playerName.slice(0, -1);
+                } else if (event.key.length === 1 && this.playerName.length < 10) {
+                    if (/^[a-zA-Z0-9\u4e00-\u9fa5]$/.test(event.key)) {
+                        this.playerName += event.key;
+                    }
+                }
+                if (this.nameText) {
+                    this.nameText.setText(this.playerName);
+                }
+            }
+
+            confirmSelection() {
+                if (this.state === 'name') {
+                    if (this.playerName.trim().length === 0) {
+                        this.showMessage('请输入一个有效的名字！');
+                        return;
+                    }
+                    this.state = 'starter';
+                    this.showStarterSelection();
+                } else {
+                    this.confirmStarter();
+                }
+            }
+
+            showStarterSelection() {
+                const { width, height } = this.scale;
+
+                this.children.list.forEach(child => {
+                    if (child instanceof Phaser.GameObjects.Text && 
+                        (child.text.includes('创建你的角色') || 
+                         child.text.includes('请输入你的名字') ||
+                         child.text.includes('最多10个字符'))) {
+                        child.destroy();
+                    }
+                    if (child instanceof Phaser.GameObjects.Rectangle && 
+                        child.width === 300 && child.height === 60) {
+                        child.destroy();
+                    }
+                });
+
+                if (this.nameText) {
+                    this.nameText.destroy();
+                }
+
+                this.add.text(width / 2, 100, `你好，${this.playerName}！`, {
+                    fontSize: '36px',
+                    color: '#FFD700',
+                    fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, 160, '选择你的初始宝可梦：', {
+                    fontSize: '24px',
+                    color: '#FFFFFF'
+                }).setOrigin(0.5);
+
+                const starters = [
+                    { id: 1, name: '妙蛙种子', type: '草/毒', desc: '草属性的宝可梦' },
+                    { id: 4, name: '小火龙', type: '火', desc: '火属性的宝可梦' },
+                    { id: 7, name: '杰尼龟', type: '水', desc: '水属性的宝可梦' }
+                ];
+
+                const startX = width / 2 - 300;
+                const spacing = 300;
+
+                this.starterContainers = [];
+
+                for (let i = 0; i < starters.length; i++) {
+                    const starter = starters[i];
+                    const x = startX + i * spacing;
+
+                    const container = this.add.container(x, 300);
+
+                    const bg = this.add.rectangle(0, 0, 250, 200, 0x333333)
+                        .setStrokeStyle(3, 0x666666);
+                    container.add(bg);
+
+                    const nameText = this.add.text(0, -70, starter.name, {
+                        fontSize: '28px',
+                        color: '#FFFFFF',
+                        fontStyle: 'bold'
+                    }).setOrigin(0.5);
+                    container.add(nameText);
+
+                    const typeText = this.add.text(0, -40, starter.type, {
+                        fontSize: '18px',
+                        color: '#AAAAAA'
+                    }).setOrigin(0.5);
+                    container.add(typeText);
+
+                    const descText = this.add.text(0, 20, starter.desc, {
+                        fontSize: '16px',
+                        color: '#CCCCCC',
+                        align: 'center',
+                        wordWrap: { width: 200 }
+                    }).setOrigin(0.5);
+                    container.add(descText);
+
+                    container.setSize(250, 200);
+                    container.setInteractive({ useHandCursor: true });
+
+                    container.on('pointerdown', () => {
+                        this.selectedStarter = i;
+                        this.updateStarterSelection();
+                    });
+
+                    this.starterContainers.push(container);
+                }
+
+                this.add.text(width / 2, 480, '使用方向键选择，按回车确认', {
+                    fontSize: '18px',
+                    color: '#AAAAAA'
+                }).setOrigin(0.5);
+
+                this.updateStarterSelection();
+            }
+
+            updateStarterSelection() {
+                if (this.starterContainers) {
+                    this.starterContainers.forEach((container, index) => {
+                        const bg = container.list.find(child => 
+                            child instanceof Phaser.GameObjects.Rectangle
+                        );
+                        if (bg) {
+                            if (index === this.selectedStarter) {
+                                bg.setStrokeStyle(4, 0xFFD700);
+                                bg.fillColor = 0x444444;
+                            } else {
+                                bg.setStrokeStyle(3, 0x666666);
+                                bg.fillColor = 0x333333;
+                            }
+                        }
+                    });
+                }
+            }
+
+            confirmStarter() {
+                const starterIds = [1, 4, 7];
+                const selectedId = starterIds[this.selectedStarter];
+                const pokemon = POKEMON_DATA[selectedId];
+
+                const playerData = {
+                    name: this.playerName,
+                    team: [],
+                    pcPokemon: [],
+                    inventory: [
+                        { itemId: 'potion', quantity: 5 },
+                        { itemId: 'pokeball', quantity: 10 }
+                    ],
+                    money: 1000,
+                    badges: 0,
+                    currentLocation: 'pallet_town',
+                    pokedexSeen: [selectedId],
+                    pokedexCaught: [selectedId],
+                    gameTime: 0
+                };
+
+                const starterPokemon = createOwnedPokemon(selectedId, 5, { nickname: pokemon.name });
+                if (starterPokemon) {
+                    playerData.team = [starterPokemon];
+                }
+
+                if (saveGame(playerData)) {
+                    gameState.playerData = playerData;
+                    this.showMessage(`恭喜！${pokemon.name} 成为了你的伙伴！`);
+                    this.time.delayedCall(2500, () => {
+                        this.scene.start('WorldScene');
+                    });
+                } else {
+                    this.showMessage('保存游戏失败！');
+                }
+            }
+
+            showMessage(message) {
+                const { width, height } = this.scale;
+                this.add.rectangle(width / 2, height / 2, width * 0.8, 100, 0x000000, 0.9).setOrigin(0.5);
+                this.add.text(width / 2, height / 2, message, {
+                    fontSize: '24px',
+                    color: '#FFFFFF',
+                    align: 'center',
+                    wordWrap: { width: width * 0.7 }
+                }).setOrigin(0.5);
+            }
+        }
+
+        class WorldScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'WorldScene' });
+            }
+
+            create() {
+                const { width, height } = this.scale;
+
+                this.playerData = gameState.playerData || loadGame();
+                if (!this.playerData) {
+                    this.scene.start('MainMenuScene');
+                    return;
+                }
+
+                this.currentArea = this.playerData.currentLocation || 'pallet_town';
+                this.menuOpen = false;
+                this.encounterTimer = 0;
+
+                this.renderMap();
+                this.createPlayer();
+                this.createUI();
+
+                this.input.keyboard.on('keydown-X', () => {
+                    if (!this.menuOpen) {
+                        this.openMenu();
+                    } else {
+                        this.closeMenu();
+                    }
+                });
+
+                this.input.keyboard.on('keydown-ESCAPE', () => {
+                    if (this.menuOpen) {
+                        this.closeMenu();
+                    }
+                });
+            }
+
+            renderMap() {
+                const { width, height } = this.scale;
+
+                let bgColor = 0x90EE90;
+                let areaName = '真新镇';
+                let areaDesc = '一个宁静的小镇，是很多宝可梦训练家的起点。';
+
+                if (this.currentArea === 'route_1') {
+                    bgColor = 0x7CFC00;
+                    areaName = '1号道路';
+                    areaDesc = '连接真新镇和常磐市的道路，有很多野生宝可梦。';
+                } else if (this.currentArea === 'route_22') {
+                    bgColor = 0x7CFC00;
+                    areaName = '22号道路';
+                    areaDesc = '通往宝可梦联盟的道路。';
+                }
+
+                this.add.rectangle(width / 2, height / 2, width, height, bgColor);
+
+                this.add.text(width / 2, 50, areaName, {
+                    fontSize: '32px',
+                    color: '#000000',
+                    fontStyle: 'bold',
+                    backgroundColor: 'rgba(255, 255, 255, 0.8)'
+                }).setOrigin(0.5).setPadding(20, 10);
+
+                this.add.text(width / 2, height - 80, areaDesc, {
+                    fontSize: '16px',
+                    color: '#000000',
+                    backgroundColor: 'rgba(255, 255, 255, 0.8)',
+                    align: 'center',
+                    wordWrap: { width: width - 100 }
+                }).setOrigin(0.5).setPadding(10);
+
+                if (this.currentArea === 'pallet_town' || this.currentArea === 'route_1') {
+                    this.add.text(width / 2, height - 30, '可用路线：' + (this.currentArea === 'pallet_town' ? '1号道路' : '真新镇、常磐市'), {
+                        fontSize: '14px',
+                        color: '#000088',
+                        backgroundColor: 'rgba(255, 255, 255, 0.6)'
+                    }).setOrigin(0.5);
+                }
+            }
+
+            createPlayer() {
+                const { width, height } = this.scale;
+
+                const graphics = this.add.graphics();
+                graphics.fillStyle(0xFF6B6B, 1);
+                graphics.fillRect(-15, -20, 30, 40);
+                graphics.fillStyle(0xFFE4C4, 1);
+                graphics.fillCircle(0, -25, 12);
+                graphics.fillStyle(0x4169E1, 1);
+                graphics.fillRect(-20, 10, 15, 10);
+                graphics.fillRect(5, 10, 15, 10);
+                graphics.generateTexture('player_standalone', 50, 60);
+                graphics.destroy();
+
+                this.playerSprite = this.add.sprite(width / 2, height / 2, 'player_standalone')
+                    .setOrigin(0.5);
+            }
+
+            createUI() {
+                const { width, height } = this.scale;
+
+                this.add.text(20, 20, `钱：${this.playerData.money}`, {
+                    fontSize: '18px',
+                    color: '#000000',
+                    backgroundColor: 'rgba(255, 215, 0, 0.8)'
+                }).setOrigin(0, 0).setPadding(10, 5);
+
+                this.add.text(width - 20, 20, `徽章：${this.playerData.badges}/8`, {
+                    fontSize: '18px',
+                    color: '#000000',
+                    backgroundColor: 'rgba(255, 215, 0, 0.8)'
+                }).setOrigin(1, 0).setPadding(10, 5);
+
+                if (this.playerData.team.length > 0) {
+                    const leadPokemon = this.playerData.team[0];
+                    const pokemon = POKEMON_DATA[leadPokemon.pokemonId];
+
+                    if (pokemon) {
+                        const stats = calculateStats(pokemon.baseStats, leadPokemon.level, leadPokemon.ivs, leadPokemon.evs);
+                        const hpPercent = (leadPokemon.currentHp / stats.hp) * 100;
+
+                        const container = this.add.container(width - 20, 60);
+
+                        this.add.rectangle(0, 0, 200, 80, 0xFFFFFF, 0.9)
+                            .setOrigin(1, 0);
+
+                        this.add.text(-10, 10, `${pokemon.name} Lv.${leadPokemon.level}`, {
+                            fontSize: '16px',
+                            color: '#000000',
+                            fontStyle: 'bold'
+                        }).setOrigin(1, 0);
+
+                        const hpBg = this.add.rectangle(-10, 40, 180, 20, 0xCCCCCC, 1)
+                            .setOrigin(1, 0);
+
+                        const hpFillColor = hpPercent > 50 ? 0x00FF00 : hpPercent > 20 ? 0xFFFF00 : 0xFF0000;
+                        this.add.rectangle(-10, 40, 180 * (hpPercent / 100), 20, hpFillColor, 1)
+                            .setOrigin(1, 0);
+
+                        this.add.text(-10, 38, `${leadPokemon.currentHp}/${stats.hp}`, {
+                            fontSize: '12px',
+                            color: '#000000'
+                        }).setOrigin(1, 0);
+                    }
+                }
+
+                this.add.text(20, height - 20, '方向键：移动 | X：菜单', {
+                    fontSize: '14px',
+                    color: '#000000',
+                    backgroundColor: 'rgba(255, 255, 255, 0.8)'
+                }).setOrigin(0, 1).setPadding(10, 5);
+            }
+
+            update() {
+                if (this.menuOpen || !this.playerSprite) return;
+
+                const { width, height } = this.scale;
+                const speed = 4;
+                let moved = false;
+
+                const cursors = this.input.keyboard.createCursorKeys();
+
+                if (cursors.up.isDown) {
+                    this.playerSprite.y -= speed;
+                    moved = true;
+                }
+                if (cursors.down.isDown) {
+                    this.playerSprite.y += speed;
+                    moved = true;
+                }
+                if (cursors.left.isDown) {
+                    this.playerSprite.x -= speed;
+                    moved = true;
+                }
+                if (cursors.right.isDown) {
+                    this.playerSprite.x += speed;
+                    moved = true;
+                }
+
+                this.playerSprite.x = Phaser.Math.Clamp(this.playerSprite.x, 50, width - 50);
+                this.playerSprite.y = Phaser.Math.Clamp(this.playerSprite.y, 100, height - 100);
+
+                if (moved) {
+                    this.encounterTimer++;
+
+                    if (this.currentArea === 'route_1' && this.encounterTimer > 60) {
+                        if (Math.random() < 0.02) {
+                            this.triggerWildEncounter();
+                        }
+                    }
+
+                    if (this.encounterTimer > 120) {
+                        this.encounterTimer = 0;
+                    }
+
+                    this.checkMapTransition();
+                }
+            }
+
+            checkMapTransition() {
+                const { width, height } = this.scale;
+
+                if (this.currentArea === 'pallet_town') {
+                    if (this.playerSprite.y < 120) {
+                        this.currentArea = 'route_1';
+                        this.playerData.currentLocation = 'route_1';
+                        saveGame(this.playerData);
+                        this.scene.restart();
+                    }
+                } else if (this.currentArea === 'route_1') {
+                    if (this.playerSprite.y > height - 120) {
+                        this.currentArea = 'pallet_town';
+                        this.playerData.currentLocation = 'pallet_town';
+                        saveGame(this.playerData);
+                        this.scene.restart();
+                    }
+                }
+            }
+
+            triggerWildEncounter() {
+                const wildPokemonIds = [10, 16, 19];
+                const selectedId = wildPokemonIds[Math.floor(Math.random() * wildPokemonIds.length)];
+                const level = Phaser.Math.Between(3, 6);
+
+                const wildPokemon = createOwnedPokemon(selectedId, level);
+                if (!wildPokemon) return;
+
+                const pokemon = POKEMON_DATA[selectedId];
+
+                this.playerData.pokedexSeen = [...new Set([...this.playerData.pokedexSeen, selectedId])];
+                saveGame(this.playerData);
+
+                const { width, height } = this.scale;
+                this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.8).setOrigin(0.5);
+                this.add.text(width / 2, height / 2, `野生的 ${pokemon.name} 出现了！`, {
+                    fontSize: '32px',
+                    color: '#FFFFFF'
+                }).setOrigin(0.5);
+
+                gameState.playerData = this.playerData;
+                gameState.wildPokemon = wildPokemon;
+
+                this.time.delayedCall(1500, () => {
+                    this.scene.start('BattleScene');
+                });
+            }
+
+            openMenu() {
+                this.menuOpen = true;
+                this.scene.launch('MenuScene', { playerData: this.playerData });
+                this.scene.pause();
+            }
+
+            closeMenu() {
+                this.menuOpen = false;
+                this.scene.stop('MenuScene');
+                this.scene.resume();
+            }
+        }
+
+        class BattleScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'BattleScene' });
+            }
+
+            create() {
+                const { width, height } = this.scale;
+
+                this.playerData = gameState.playerData || loadGame();
+                this.wildPokemon = gameState.wildPokemon;
+
+                if (!this.playerData || !this.playerData.team[0]) {
+                    this.scene.start('MainMenuScene');
+                    return;
+                }
+
+                this.add.rectangle(width / 2, height / 2 - 80, width, height * 0.6, 0x87CEEB);
+                this.add.rectangle(width / 2, height / 2, width, height * 0.2, 0x7CFC00);
+
+                this.uiState = 'menu';
+                this.selectedMoveIndex = 0;
+                this.battleLog = ['战斗开始！'];
+                this.logIndex = 0;
+                this.isAnimating = false;
+
+                this.renderBattleUI();
+                this.renderMenu();
+
+                this.input.keyboard.on('keydown-X', () => {
+                    if (!this.isAnimating) {
+                        this.handleBack();
+                    }
+                });
+
+                this.input.keyboard.on('keydown-Z', () => {
+                    if (!this.isAnimating) {
+                        this.handleConfirm();
+                    }
+                });
+
+                this.input.keyboard.on('keydown-UP', () => {
+                    if (!this.isAnimating) {
+                        this.handleNavigation('up');
+                    }
+                });
+
+                this.input.keyboard.on('keydown-DOWN', () => {
+                    if (!this.isAnimating) {
+                        this.handleNavigation('down');
+                    }
+                });
+
+                this.input.keyboard.on('keydown-LEFT', () => {
+                    if (!this.isAnimating) {
+                        this.handleNavigation('left');
+                    }
+                });
+
+                this.input.keyboard.on('keydown-RIGHT', () => {
+                    if (!this.isAnimating) {
+                        this.handleNavigation('right');
+                    }
+                });
+            }
+
+            renderBattleUI() {
+                const { width, height } = this.scale;
+
+                const playerPokemon = POKEMON_DATA[this.playerData.team[0].pokemonId];
+                const opponentPokemon = POKEMON_DATA[this.wildPokemon.pokemonId];
+
+                const playerStats = calculateStats(
+                    playerPokemon.baseStats,
+                    this.playerData.team[0].level,
+                    this.playerData.team[0].ivs,
+                    this.playerData.team[0].evs
+                );
+
+                const opponentStats = calculateStats(
+                    opponentPokemon.baseStats,
+                    this.wildPokemon.level,
+                    this.wildPokemon.ivs,
+                    this.wildPokemon.evs
+                );
+
+                this.renderHealthBar(
+                    width / 4,
+                    height / 2 + 80,
+                    playerPokemon.name,
+                    this.playerData.team[0].level,
+                    this.playerData.team[0].currentHp,
+                    playerStats.hp,
+                    true
+                );
+
+                this.renderHealthBar(
+                    width * 3 / 4,
+                    height / 2 - 180,
+                    opponentPokemon.name,
+                    this.wildPokemon.level,
+                    this.wildPokemon.currentHp,
+                    opponentStats.hp,
+                    false
+                );
+
+                const playerGraphics = this.add.graphics();
+                playerGraphics.fillStyle(0x4169E1, 1);
+                playerGraphics.fillEllipse(0, 0, 60, 50);
+                playerGraphics.fillStyle(0x87CEEB, 1);
+                playerGraphics.fillCircle(-15, -10, 10);
+                playerGraphics.fillCircle(15, -10, 10);
+                playerGraphics.generateTexture('player_pokemon_standalone', 120, 100);
+                playerGraphics.destroy();
+
+                const opponentGraphics = this.add.graphics();
+                opponentGraphics.fillStyle(0xFF6347, 1);
+                opponentGraphics.fillEllipse(0, 0, 60, 50);
+                opponentGraphics.fillStyle(0xFFFFFF, 1);
+                opponentGraphics.fillCircle(-15, -10, 10);
+                opponentGraphics.fillCircle(15, -10, 10);
+                opponentGraphics.generateTexture('opponent_pokemon_standalone', 120, 100);
+                opponentGraphics.destroy();
+
+                this.add.sprite(width / 4, height / 2 - 20, 'player_pokemon_standalone')
+                    .setOrigin(0.5)
+                    .setScale(1.2);
+
+                this.add.sprite(width * 3 / 4, height / 2 - 120, 'opponent_pokemon_standalone')
+                    .setOrigin(0.5)
+                    .setScale(0.9);
+            }
+
+            renderHealthBar(x, y, name, level, currentHp, maxHp, isPlayer) {
+                const container = this.add.container(x, y);
+
+                const bg = this.add.rectangle(0, 0, 200, 80, 0xFFFFFF, 0.9)
+                    .setStrokeStyle(3, 0x333333)
+                    .setOrigin(0.5);
+                container.add(bg);
+
+                this.add.text(-80, -25, name, {
+                    fontSize: '18px',
+                    color: '#000000',
+                    fontStyle: 'bold'
+                }).setOrigin(0, 0.5);
+                container.add(this.add.text(80, -25, `Lv.${level}`, {
+                    fontSize: '16px',
+                    color: '#666666'
+                }).setOrigin(1, 0.5));
+
+                const hpBg = this.add.rectangle(0, 25, 180, 16, 0xCCCCCC, 1)
+                    .setOrigin(0.5);
+                container.add(hpBg);
+
+                const hpPercent = (currentHp / maxHp) * 100;
+                const hpFillColor = hpPercent > 50 ? 0x00FF00 : hpPercent > 20 ? 0xFFFF00 : 0xFF0000;
+                this.add.rectangle(-90, 25, 180 * (hpPercent / 100), 16, hpFillColor, 1)
+                    .setOrigin(0, 0.5);
+
+                if (isPlayer) {
+                    this.add.text(80, 23, `${currentHp}/${maxHp}`, {
+                        fontSize: '12px',
+                        color: '#000000'
+                    }).setOrigin(1, 0.5);
+                }
+            }
+
+            renderMenu() {
+                const { width, height } = this.scale;
+
+                this.menuContainer = this.add.container(width / 2, height - 120);
+
+                const bg = this.add.rectangle(0, 0, width - 40, 180, 0xFFFFFF, 0.95)
+                    .setStrokeStyle(4, 0x333333)
+                    .setOrigin(0.5);
+                this.menuContainer.add(bg);
+
+                this.renderMainMenu();
+            }
+
+            renderMainMenu() {
+                this.menuContainer.list.forEach(child => {
+                    if (child instanceof Phaser.GameObjects.Text || 
+                        (child instanceof Phaser.GameObjects.Rectangle && child !== this.menuContainer.list[0])) {
+                        child.destroy();
+                    }
+                });
+
+                const { width } = this.scale;
+                const options = [
+                    { text: '战斗', action: 'fight' },
+                    { text: '道具', action: 'item' },
+                    { text: '宝可梦', action: 'pokemon' },
+                    { text: '逃跑', action: 'run' }
+                ];
+
+                const startX = -(width - 80) / 2 + 100;
+                const spacing = 250;
+
+                this.menuButtons = [];
+
+                for (let i = 0; i < options.length; i++) {
+                    const option = options[i];
+                    const x = startX + (i % 2) * spacing;
+                    const y = Math.floor(i / 2) * 50 - 20;
+
+                    const btnBg = this.add.rectangle(x, y, 200, 40, 0xDDDDDD, 1)
+                        .setStrokeStyle(2, 0x888888)
+                        .setOrigin(0.5)
+                        .setInteractive({ useHandCursor: true });
+                    this.menuContainer.add(btnBg);
+
+                    const btnText = this.add.text(x, y, option.text, {
+                        fontSize: '24px',
+                        color: '#000000',
+                        fontStyle: 'bold'
+                    }).setOrigin(0.5);
+                    this.menuContainer.add(btnText);
+
+                    const scene = this;
+                    btnBg.on('pointerdown', function() {
+                        if (!scene.isAnimating) {
+                            scene.selectedMoveIndex = i;
+                            scene.updateMenuSelection();
+                            scene.handleMenuAction(option.action);
+                        }
+                    });
+
+                    btnBg.on('pointerover', function() {
+                        scene.selectedMoveIndex = i;
+                        scene.updateMenuSelection();
+                    });
+
+                    this.menuButtons.push({ bg: btnBg, text: btnText, action: option.action });
+                }
+
+                this.uiState = 'menu';
+                this.selectedMoveIndex = 0;
+                this.updateMenuSelection();
+            }
+
+            handleMenuAction(action) {
+                switch (action) {
+                    case 'fight':
+                        this.renderMovesMenu();
+                        break;
+                    case 'run':
+                        this.attemptRun();
+                        break;
+                    case 'item':
+                    case 'pokemon':
+                        this.showMessage('此功能暂未实现');
+                        break;
+                }
+            }
+
+            renderMovesMenu() {
+                this.menuContainer.list.forEach(child => {
+                    if (child instanceof Phaser.GameObjects.Text || 
+                        (child instanceof Phaser.GameObjects.Rectangle && child !== this.menuContainer.list[0])) {
+                        child.destroy();
+                    }
+                });
+
+                const { width } = this.scale;
+                const moves = this.playerData.team[0].moves;
+
+                const startX = -(width - 80) / 2 + 100;
+                const spacing = 250;
+
+                this.menuButtons = [];
+
+                for (let i = 0; i < Math.min(4, moves.length); i++) {
+                    const ownedMove = moves[i];
+                    const move = MOVE_DATA[ownedMove.moveId];
+
+                    if (!move) continue;
+
+                    const x = startX + (i % 2) * spacing;
+                    const y = Math.floor(i / 2) * 60 - 20;
+
+                    const typeColor = move.type === 'fire' ? 0xF08030 : 
+                                      move.type === 'water' ? 0x6890F0 :
+                                      move.type === 'grass' ? 0x78C850 :
+                                      move.type === 'bug' ? 0xA8B820 :
+                                      move.type === 'poison' ? 0xA040A0 :
+                                      move.type === 'flying' ? 0xA890F0 :
+                                      move.type === 'normal' ? 0xA8A878 : 0x888888;
+
+                    const btnBg = this.add.rectangle(x, y, 200, 50, typeColor, 0.8)
+                        .setStrokeStyle(2, 0x333333)
+                        .setOrigin(0.5)
+                        .setInteractive({ useHandCursor: true });
+                    this.menuContainer.add(btnBg);
+                    
+                    const scene = this;
+                    const moveIndex = i;
+                    btnBg.on('pointerdown', function() {
+                        if (!scene.isAnimating) {
+                            scene.selectedMoveIndex = moveIndex;
+                            scene.updateMenuSelection();
+                            scene.executeMove();
+                        }
+                    });
+                    
+                    btnBg.on('pointerover', function() {
+                        scene.selectedMoveIndex = moveIndex;
+                        scene.updateMenuSelection();
+                    });
+
+                    this.add.text(x - 90, y - 15, move.name, {
+                        fontSize: '18px',
+                        color: '#FFFFFF',
+                        fontStyle: 'bold'
+                    }).setOrigin(0, 0.5);
+                    this.menuContainer.add(this.add.text(x + 90, y + 10, `PP: ${ownedMove.pp}/${ownedMove.maxPp}`, {
+                        fontSize: '14px',
+                        color: '#FFFFFF'
+                    }).setOrigin(1, 0.5));
+
+                    this.menuButtons.push({ bg: btnBg });
+                }
+
+                this.add.text(0, 55, '按 X 返回', {
+                    fontSize: '16px',
+                    color: '#666666'
+                }).setOrigin(0.5);
+
+                this.uiState = 'moves';
+                this.selectedMoveIndex = 0;
+                this.updateMenuSelection();
+            }
+
+            updateMenuSelection() {
+                if (this.menuButtons) {
+                    this.menuButtons.forEach((btn, index) => {
+                        if (index === this.selectedMoveIndex) {
+                            btn.bg.setStrokeStyle(4, 0xFFD700);
+                            if (this.uiState === 'menu') {
+                                btn.bg.fillColor = 0xFFFF99;
+                            }
+                        } else {
+                            btn.bg.setStrokeStyle(2, this.uiState === 'menu' ? 0x888888 : 0x333333);
+                            if (this.uiState === 'menu') {
+                                btn.bg.fillColor = 0xDDDDDD;
+                            }
+                        }
+                    });
+                }
+            }
+
+            handleNavigation(direction) {
+                const totalOptions = this.uiState === 'menu' ? 4 : 
+                                     this.uiState === 'moves' ? Math.min(4, this.playerData.team[0].moves.length) : 0;
+
+                if (totalOptions === 0) return;
+
+                if (direction === 'up') {
+                    this.selectedMoveIndex = (this.selectedMoveIndex - 2 + totalOptions) % totalOptions;
+                } else if (direction === 'down') {
+                    this.selectedMoveIndex = (this.selectedMoveIndex + 2) % totalOptions;
+                } else if (direction === 'left') {
+                    this.selectedMoveIndex = (this.selectedMoveIndex - 1 + totalOptions) % totalOptions;
+                } else if (direction === 'right') {
+                    this.selectedMoveIndex = (this.selectedMoveIndex + 1) % totalOptions;
+                }
+
+                this.updateMenuSelection();
+            }
+
+            handleBack() {
+                if (this.uiState === 'moves') {
+                    this.renderMainMenu();
+                }
+            }
+
+            handleConfirm() {
+                if (this.uiState === 'message') {
+                    this.renderMainMenu();
+                } else if (this.uiState === 'menu') {
+                    const options = ['fight', 'item', 'pokemon', 'run'];
+                    const selected = options[this.selectedMoveIndex];
+
+                    switch (selected) {
+                        case 'fight':
+                            this.renderMovesMenu();
+                            break;
+                        case 'run':
+                            this.attemptRun();
+                            break;
+                        case 'item':
+                        case 'pokemon':
+                            this.showMessage('此功能暂未实现');
+                            break;
+                    }
+                } else if (this.uiState === 'moves') {
+                    this.executeMove();
+                }
+            }
+
+            executeMove() {
+                const moves = this.playerData.team[0].moves;
+                if (this.selectedMoveIndex >= moves.length) return;
+
+                const ownedMove = moves[this.selectedMoveIndex];
+                const move = MOVE_DATA[ownedMove.moveId];
+
+                if (!move || ownedMove.pp <= 0) {
+                    this.showMessage('PP 不足！');
+                    return;
+                }
+
+                this.isAnimating = true;
+
+                const playerPokemon = POKEMON_DATA[this.playerData.team[0].pokemonId];
+                const opponentPokemon = POKEMON_DATA[this.wildPokemon.pokemonId];
+
+                const playerStats = calculateStats(
+                    playerPokemon.baseStats,
+                    this.playerData.team[0].level,
+                    this.playerData.team[0].ivs,
+                    this.playerData.team[0].evs
+                );
+
+                const opponentStats = calculateStats(
+                    opponentPokemon.baseStats,
+                    this.wildPokemon.level,
+                    this.wildPokemon.ivs,
+                    this.wildPokemon.evs
+                );
+
+                const isSpecial = move.category === 'special';
+                const attackStat = isSpecial ? playerStats.specialAttack : playerStats.attack;
+                const defenseStat = isSpecial ? opponentStats.specialDefense : opponentStats.defense;
+
+                let typeMultiplier = 1;
+                for (const defType of opponentPokemon.types) {
+                    if (TYPE_CHART[move.type] && TYPE_CHART[move.type][defType]) {
+                        typeMultiplier *= TYPE_CHART[move.type][defType];
+                    }
+                }
+
+                const stab = playerPokemon.types.includes(move.type) ? 1.5 : 1;
+                const randomFactor = Math.random() * 0.15 + 0.85;
+
+                const baseDamage = Math.floor((this.playerData.team[0].level * 2 / 5 + 2) * 
+                    (move.power || 0) * attackStat / defenseStat) / 50 + 2;
+
+                const damage = Math.max(1, Math.floor(baseDamage * typeMultiplier * stab * randomFactor));
+
+                ownedMove.pp--;
+                this.wildPokemon.currentHp = Math.max(0, this.wildPokemon.currentHp - damage);
+
+                let message = `${playerPokemon.name} 使用了 ${move.name}！`;
+                if (typeMultiplier > 1) {
+                    message += '\n效果拔群！';
+                } else if (typeMultiplier < 1 && typeMultiplier > 0) {
+                    message += '\n效果不佳...';
+                } else if (typeMultiplier === 0) {
+                    message += '\n没有效果...';
+                }
+                message += `\n造成了 ${damage} 点伤害！`;
+
+                if (this.wildPokemon.currentHp <= 0) {
+                    message += `\n${opponentPokemon.name} 倒下了！`;
+                    this.showMessage(message);
+
+                    const expGain = Math.floor(opponentPokemon.baseStats.hp * 10 + this.wildPokemon.level * 5);
+                    this.playerData.team[0].experience += expGain;
+
+                    const newLevel = Math.floor(Math.pow(this.playerData.team[0].experience, 1/3));
+                    if (newLevel > this.playerData.team[0].level) {
+                        this.playerData.team[0].level = newLevel;
+                        const newStats = calculateStats(
+                            playerPokemon.baseStats,
+                            newLevel,
+                            this.playerData.team[0].ivs,
+                            this.playerData.team[0].evs
+                        );
+                        const oldStats = calculateStats(
+                            playerPokemon.baseStats,
+                            newLevel - 1,
+                            this.playerData.team[0].ivs,
+                            this.playerData.team[0].evs
+                        );
+                        this.playerData.team[0].currentHp = Math.min(
+                            newStats.hp,
+                            this.playerData.team[0].currentHp + (newStats.hp - oldStats.hp)
+                        );
+                        this.time.delayedCall(2000, () => {
+                            this.showMessage(`${playerPokemon.name} 升到了 Lv.${newLevel}！`);
+                        });
+                    }
+
+                    this.playerData.pokedexCaught = [...new Set([...this.playerData.pokedexCaught, this.wildPokemon.pokemonId])];
+                    this.playerData.money += 100 + this.wildPokemon.level * 10;
+                    saveGame(this.playerData);
+
+                    this.time.delayedCall(4000, () => {
+                        gameState.playerData = this.playerData;
+                        this.scene.start('WorldScene');
+                    });
+                } else {
+                    this.showMessage(message);
+                    this.time.delayedCall(2500, () => {
+                        this.executeOpponentTurn();
+                    });
+                }
+            }
+
+            executeOpponentTurn() {
+                const opponentPokemon = POKEMON_DATA[this.wildPokemon.pokemonId];
+                const playerPokemon = POKEMON_DATA[this.playerData.team[0].pokemonId];
+
+                const moves = this.wildPokemon.moves;
+                if (moves.length === 0) {
+                    this.isAnimating = false;
+                    this.renderMainMenu();
+                    return;
+                }
+
+                const randomMoveIndex = Math.floor(Math.random() * moves.length);
+                const ownedMove = moves[randomMoveIndex];
+                const move = MOVE_DATA[ownedMove.moveId];
+
+                if (!move || ownedMove.pp <= 0) {
+                    this.isAnimating = false;
+                    this.renderMainMenu();
+                    return;
+                }
+
+                const playerStats = calculateStats(
+                    playerPokemon.baseStats,
+                    this.playerData.team[0].level,
+                    this.playerData.team[0].ivs,
+                    this.playerData.team[0].evs
+                );
+
+                const opponentStats = calculateStats(
+                    opponentPokemon.baseStats,
+                    this.wildPokemon.level,
+                    this.wildPokemon.ivs,
+                    this.wildPokemon.evs
+                );
+
+                const isSpecial = move.category === 'special';
+                const attackStat = isSpecial ? opponentStats.specialAttack : opponentStats.attack;
+                const defenseStat = isSpecial ? playerStats.specialDefense : playerStats.defense;
+
+                let typeMultiplier = 1;
+                for (const defType of playerPokemon.types) {
+                    if (TYPE_CHART[move.type] && TYPE_CHART[move.type][defType]) {
+                        typeMultiplier *= TYPE_CHART[move.type][defType];
+                    }
+                }
+
+                const stab = opponentPokemon.types.includes(move.type) ? 1.5 : 1;
+                const randomFactor = Math.random() * 0.15 + 0.85;
+
+                const baseDamage = Math.floor((this.wildPokemon.level * 2 / 5 + 2) * 
+                    (move.power || 0) * attackStat / defenseStat) / 50 + 2;
+
+                const damage = Math.max(1, Math.floor(baseDamage * typeMultiplier * stab * randomFactor));
+
+                ownedMove.pp--;
+                this.playerData.team[0].currentHp = Math.max(0, this.playerData.team[0].currentHp - damage);
+
+                let message = `${opponentPokemon.name} 使用了 ${move.name}！`;
+                if (typeMultiplier > 1) {
+                    message += '\n效果拔群！';
+                } else if (typeMultiplier < 1 && typeMultiplier > 0) {
+                    message += '\n效果不佳...';
+                }
+                message += `\n造成了 ${damage} 点伤害！`;
+
+                if (this.playerData.team[0].currentHp <= 0) {
+                    message += `\n${playerPokemon.name} 倒下了！`;
+                    this.showMessage(message);
+
+                    this.playerData.team = this.healAllPokemon(this.playerData.team);
+                    this.playerData.currentLocation = 'pallet_town';
+                    this.playerData.money = Math.floor(this.playerData.money / 2);
+                    saveGame(this.playerData);
+
+                    this.time.delayedCall(3000, () => {
+                        this.showMessage('你被送到了宝可梦中心...\n损失了一半的金钱。');
+                        this.time.delayedCall(3000, () => {
+                            gameState.playerData = this.playerData;
+                            this.scene.start('WorldScene');
+                        });
+                    });
+                } else {
+                    this.showMessage(message);
+                    this.time.delayedCall(2500, () => {
+                        this.isAnimating = false;
+                        this.renderMainMenu();
+                    });
+                }
+            }
+
+            healAllPokemon(team) {
+                return team.map(pokemon => {
+                    const pokemonData = POKEMON_DATA[pokemon.pokemonId];
+                    if (!pokemonData) return pokemon;
+
+                    const stats = calculateStats(
+                        pokemonData.baseStats,
+                        pokemon.level,
+                        pokemon.ivs,
+                        pokemon.evs
+                    );
+
+                    return {
+                        ...pokemon,
+                        currentHp: stats.hp,
+                        moves: pokemon.moves.map(m => ({
+                            ...m,
+                            pp: m.maxPp
+                        }))
+                    };
+                });
+            }
+
+            attemptRun() {
+                this.isAnimating = true;
+                
+                const runChance = 50 + (this.playerData.team[0].level - this.wildPokemon.level) * 10;
+                
+                if (Math.random() * 100 < runChance) {
+                    this.showMessage('成功逃跑了！');
+                    this.time.delayedCall(2000, () => {
+                        gameState.playerData = this.playerData;
+                        this.scene.start('WorldScene');
+                    });
+                } else {
+                    this.showMessage('逃跑失败！');
+                    this.time.delayedCall(2000, () => {
+                        this.executeOpponentTurn();
+                    });
+                }
+            }
+
+            showMessage(message) {
+                this.menuContainer.list.forEach(child => {
+                    if (child instanceof Phaser.GameObjects.Text || 
+                        (child instanceof Phaser.GameObjects.Rectangle && child !== this.menuContainer.list[0])) {
+                        child.destroy();
+                    }
+                });
+
+                const { width } = this.scale;
+
+                const msgText = this.add.text(0, 0, message, {
+                    fontSize: '22px',
+                    color: '#000000',
+                    align: 'center',
+                    wordWrap: { width: width - 80 },
+                    lineSpacing: 8
+                }).setOrigin(0.5);
+                this.menuContainer.add(msgText);
+
+                this.uiState = 'message';
+            }
+        }
+
+        class MenuScene extends Phaser.Scene {
+            constructor() {
+                super({ key: 'MenuScene' });
+            }
+
+            init(data) {
+                this.playerData = data.playerData;
+            }
+
+            create() {
+                const { width, height } = this.scale;
+
+                this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.85);
+
+                this.add.text(width / 2, 40, '菜单', {
+                    fontSize: '48px',
+                    color: '#FFD700',
+                    fontStyle: 'bold'
+                }).setOrigin(0.5);
+
+                const options = ['队伍', '图鉴', '保存', '返回游戏'];
+                this.menuItems = [];
+
+                const startY = 150;
+                const spacing = 60;
+
+                for (let i = 0; i < options.length; i++) {
+                    const y = startY + i * spacing;
+
+                    const item = this.add.text(width / 2, y, options[i], {
+                        fontSize: '28px',
+                        color: '#AAAAAA',
+                        fontStyle: 'bold'
+                    }).setOrigin(0.5);
+
+                    this.menuItems.push(item);
+                }
+
+                this.selectedIndex = 0;
+                this.updateSelection();
+
+                this.input.keyboard.on('keydown-UP', () => {
+                    this.selectedIndex = Math.max(0, this.selectedIndex - 1);
+                    this.updateSelection();
+                });
+
+                this.input.keyboard.on('keydown-DOWN', () => {
+                    this.selectedIndex = Math.min(this.menuItems.length - 1, this.selectedIndex + 1);
+                    this.updateSelection();
+                });
+
+                this.input.keyboard.on('keydown-ENTER', () => {
+                    this.selectCurrent();
+                });
+
+                this.input.keyboard.on('keydown-SPACE', () => {
+                    this.selectCurrent();
+                });
+
+                this.input.keyboard.on('keydown-X', () => {
+                    this.closeMenu();
+                });
+
+                this.input.keyboard.on('keydown-ESCAPE', () => {
+                    this.closeMenu();
+                });
+            }
+
+            updateSelection() {
+                this.menuItems.forEach((item, index) => {
+                    if (index === this.selectedIndex) {
+                        item.setColor('#FFD700');
+                        item.setFontStyle('bold italic');
+                    } else {
+                        item.setColor('#AAAAAA');
+                        item.setFontStyle('bold');
+                    }
+                });
+            }
+
+            selectCurrent() {
+                switch (this.selectedIndex) {
+                    case 0:
+                        this.showTeam();
+                        break;
+                    case 1:
+                        this.showPokedex();
+                        break;
+                    case 2:
+                        this.saveGame();
+                        break;
+                    case 3:
+                        this.closeMenu();
+                        break;
+                }
+            }
+
+            showTeam() {
+                const { width, height } = this.scale;
+
+                this.children.list.forEach(child => {
+                    if (child instanceof Phaser.GameObjects.Text && 
+                        child.text !== '菜单') {
+                        child.destroy();
+                    }
+                });
+
+                if (this.playerData.team.length === 0) {
+                    this.add.text(width / 2, height / 2, '队伍中没有宝可梦！', {
+                        fontSize: '24px',
+                        color: '#FFFFFF'
+                    }).setOrigin(0.5);
+                    return;
+                }
+
+                const startY = 150;
+                const spacing = 90;
+
+                for (let i = 0; i < this.playerData.team.length; i++) {
+                    const ownedPokemon = this.playerData.team[i];
+                    const pokemon = POKEMON_DATA[ownedPokemon.pokemonId];
+
+                    if (!pokemon) continue;
+
+                    const y = startY + i * spacing;
+                    const stats = calculateStats(
+                        pokemon.baseStats,
+                        ownedPokemon.level,
+                        ownedPokemon.ivs,
+                        ownedPokemon.evs
+                    );
+                    const hpPercent = (ownedPokemon.currentHp / stats.hp) * 100;
+
+                    this.add.rectangle(width / 2, y, 500, 80, 0x333333, 1)
+                        .setStrokeStyle(2, 0x666666)
+                        .setOrigin(0.5);
+
+                    this.add.text(width / 2 - 230, y - 20, `${pokemon.name} Lv.${ownedPokemon.level}`, {
+                        fontSize: '20px',
+                        color: '#FFFFFF',
+                        fontStyle: 'bold'
+                    }).setOrigin(0, 0.5);
+
+                    this.add.text(width / 2 - 230, y + 10, 
+                        pokemon.types.map(t => TYPE_NAMES[t] || t).join(' / '), {
+                        fontSize: '14px',
+                        color: '#AAAAAA'
+                    }).setOrigin(0, 0.5);
+
+                    this.add.rectangle(width / 2 - 50, y + 20, 180, 15, 0x555555, 1)
+                        .setOrigin(0, 0.5);
+
+                    const hpFillColor = hpPercent > 50 ? 0x00FF00 : hpPercent > 20 ? 0xFFFF00 : 0xFF0000;
+                    this.add.rectangle(width / 2 - 50, y + 20, 180 * (hpPercent / 100), 15, hpFillColor, 1)
+                        .setOrigin(0, 0.5);
+
+                    this.add.text(width / 2 + 150, y + 18, `${ownedPokemon.currentHp}/${stats.hp}`, {
+                        fontSize: '12px',
+                        color: '#FFFFFF'
+                    }).setOrigin(1, 0.5);
+                }
+
+                this.add.text(width / 2, height - 50, '按 X 返回', {
+                    fontSize: '18px',
+                    color: '#AAAAAA'
+                }).setOrigin(0.5);
+            }
+
+            showPokedex() {
+                const { width, height } = this.scale;
+
+                this.children.list.forEach(child => {
+                    if (child instanceof Phaser.GameObjects.Text && 
+                        child.text !== '菜单') {
+                        child.destroy();
+                    }
+                });
+
+                const seenCount = this.playerData.pokedexSeen.length;
+                const caughtCount = this.playerData.pokedexCaught.length;
+
+                this.add.text(width / 2, 150, `已发现：${seenCount} 种`, {
+                    fontSize: '24px',
+                    color: '#FFFF00'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, 190, `已捕获：${caughtCount} 种`, {
+                    fontSize: '24px',
+                    color: '#00FF00'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, height / 2, '图鉴功能正在完善中...', {
+                    fontSize: '20px',
+                    color: '#AAAAAA'
+                }).setOrigin(0.5);
+
+                this.add.text(width / 2, height - 50, '按 X 返回', {
+                    fontSize: '18px',
+                    color: '#AAAAAA'
+                }).setOrigin(0.5);
+            }
+
+            saveGame() {
+                const { width, height } = this.scale;
+
+                if (saveGame(this.playerData)) {
+                    this.add.text(width / 2, height / 2, '游戏已保存！', {
+                        fontSize: '32px',
+                        color: '#00FF00',
+                        fontStyle: 'bold'
+                    }).setOrigin(0.5);
+                } else {
+                    this.add.text(width / 2, height / 2, '保存失败！', {
+                        fontSize: '32px',
+                        color: '#FF0000',
+                        fontStyle: 'bold'
+                    }).setOrigin(0.5);
+                }
+
+                this.time.delayedCall(2000, () => {
+                    this.closeMenu();
+                });
+            }
+
+            closeMenu() {
+                this.scene.stop();
+                this.scene.resume('WorldScene');
+            }
+        }
+
+        const gameConfig = {
+            type: Phaser.AUTO,
+            width: 800,
+            height: 600,
+            parent: 'game-container',
+            pixelArt: true,
+            scale: {
+                mode: Phaser.Scale.FIT,
+                autoCenter: Phaser.Scale.CENTER_BOTH
+            },
+            scene: [MainMenuScene, CharacterCreationScene, WorldScene, BattleScene, MenuScene]
+        };
+
+        const game = new Phaser.Game(gameConfig);
+
+        game.events.once('ready', () => {
+            const loadingText = document.getElementById('loading-text');
+            if (loadingText) {
+                loadingText.style.display = 'none';
+            }
+            console.log('神兽精灵游戏已启动！');
+        });
+    </script>
+</body>
+</html>
